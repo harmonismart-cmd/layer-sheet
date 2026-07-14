@@ -63,9 +63,9 @@
   .idx{font-size:10px;letter-spacing:.18em;font-weight:800;color:var(--lc);}
   .lname{font-size:18px;font-weight:800;letter-spacing:.02em;}
   .lspan{font-size:10px;color:var(--muted);margin-left:auto;letter-spacing:.05em;font-weight:700;}
-  .L3{--lc:var(--shallow);}
-  .L2{--lc:var(--mid);}
-  .L1{--lc:var(--deep);}
+  .L3{--lc:var(--shallow);background:#f3f8f9;}
+  .L2{--lc:var(--mid);background:#e8f1f3;}
+  .L1{--lc:var(--deep);background:#dbe8ec;}
 
   /* 複数行のステークホルダー×活動 */
   .rows{display:flex;flex-direction:column;gap:7px;margin-bottom:12px;}
@@ -283,10 +283,31 @@ function wrapText(ctx,text,x,y,maxW,lh){
   return y;
 }
 function renderCanvas(){
-  const W=1400,H=1080,S=2;
+  const W=1400,S=2;
+  const FF='"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP",sans-serif';
+  // 測定用の一時コンテキスト
+  const mcv=document.createElement('canvas'); const mctx=mcv.getContext('2d');
+  const top=150,gravW=54,expW=310;
+  const layX=40+gravW, layW=W-80-gravW-expW-14;
+  const layersM=[rowData.l3,rowData.l2,rowData.l1].map((rows,idx)=>rows);
+  const consM=[raw('l3con'),raw('l2con'),raw('l1con')];
+  let measTotal=0;
+  const heights=[0,1,2].map(k=>{
+    const filled=[rowData.l3,rowData.l2,rowData.l1][k].filter(r=>(r.who||r.act));
+    const nRows=Math.max(1,filled.length);
+    mctx.font=`400 12px ${FF}`;
+    const conW=layW-40, con=consM[k];
+    const conLines=con?Math.max(1,Math.ceil(mctx.measureText(con).width/conW)):1;
+    const h=46+nRows*22+16+30+conLines*16+18; measTotal+=h; return h;
+  });
+  // 体験価値の必要高も考慮（右カラムが層合計より高い場合に対応）
+  mctx.font=`400 12px ${FF}`;
+  const expNeed=90+Math.ceil((mctx.measureText(raw('expLife')||'—').width)/(expW-36))*18+56+Math.ceil((mctx.measureText(raw('expVisit')||'—').width)/(expW-36))*18+30;
+  const bodyH=Math.max(measTotal, expNeed);
+  const H=top+bodyH+20+140+40;  // 層/体験 + 余白 + 上位計画140 + 下余白
+
   const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;
   const ctx=cv.getContext('2d');ctx.scale(S,S);ctx.textBaseline='top';
-  const FF='"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP",sans-serif';
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
 
   ctx.fillStyle='#e8654f';ctx.font=`800 12px ${FF}`;
@@ -299,48 +320,63 @@ function renderCanvas(){
   ctx.fillText('対象エリア：'+(raw('area')||'（未記入）'),40,104);
   ctx.strokeStyle='#1c2b30';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(40,132);ctx.lineTo(W-40,132);ctx.stroke();
 
-  const top=150,layH=700,gravW=54,expW=310;
-  const layX=40+gravW, layW=W-80-gravW-expW-14, exX=layX+layW+14;
+  const exX=layX+layW+14;
 
-  // 長期軸グラデ
-  const gg=ctx.createLinearGradient(0,top,0,top+layH);
+  const layers=[
+    {idx:'LAYER 03',nm:'人の営み',span:'日常・短期',lc:'#7cbcc9',bg:'#f3f8f9',rows:rowData.l3,con:raw('l3con'),clab:'↓ 接続しろ'},
+    {idx:'LAYER 02',nm:'歴史文化',span:'中期',lc:'#2b8a9e',bg:'#e8f1f3',rows:rowData.l2,con:raw('l2con'),clab:'↕ 接続しろ'},
+    {idx:'LAYER 01',nm:'大地性',span:'超長期・最深',lc:'#0f5a6b',bg:'#dbe8ec',rows:rowData.l1,con:raw('l1con'),clab:'◎ 最深＝全員が向く長期軸'},
+  ];
+  // 各層の高さを内容量（行数＋接続しろの折返し）から算出
+  function estConLines(txt){ if(!txt) return 1; return Math.max(1, Math.ceil(ctx.measureText?1:1)); }
+  const layMetrics = layers.map(L=>{
+    const filled=L.rows.filter(r=>(r.who||r.act));
+    const nRows=Math.max(1, filled.length);
+    // 概算：ヘッダ46 + 行×22 + 余白 + 接続しろ帯70
+    ctx.font=`400 12px ${FF}`;
+    const conW=layW-40;
+    const conLines=L.con?Math.max(1,Math.ceil(ctx.measureText(L.con).width/conW)):1;
+    const h = 46 + nRows*22 + 16 + 30 + conLines*16 + 18;
+    return {nRows, h};
+  });
+  const totalH = layMetrics.reduce((s,m)=>s+m.h,0);
+
+  // 長期軸グラデ（全体高に合わせる）
+  const gg=ctx.createLinearGradient(0,top,0,top+totalH);
   gg.addColorStop(0,'#dfeef1');gg.addColorStop(.4,'#7cbcc9');gg.addColorStop(1,'#0f5a6b');
-  ctx.fillStyle=gg;ctx.fillRect(40,top,gravW,layH);
-  ctx.save();ctx.translate(40+gravW/2,top+layH/2);ctx.rotate(Math.PI/2);
+  ctx.fillStyle=gg;ctx.fillRect(40,top,gravW,totalH);
+  ctx.save();ctx.translate(40+gravW/2,top+totalH/2);ctx.rotate(Math.PI/2);
   ctx.fillStyle='#fff';ctx.font=`800 13px ${FF}`;ctx.textAlign='center';
   ctx.fillText('長 期 軸 へ',0,-6);ctx.restore();ctx.textAlign='left';
 
-  const layers=[
-    {idx:'LAYER 03',nm:'人の営み',span:'日常・短期',lc:'#7cbcc9',rows:rowData.l3,con:raw('l3con'),clab:'↓ 接続しろ'},
-    {idx:'LAYER 02',nm:'歴史文化',span:'中期',lc:'#2b8a9e',rows:rowData.l2,con:raw('l2con'),clab:'↕ 接続しろ'},
-    {idx:'LAYER 01',nm:'大地性',span:'超長期・最深',lc:'#0f5a6b',rows:rowData.l1,con:raw('l1con'),clab:'◎ 最深＝全員が向く長期軸'},
-  ];
-  const lh=layH/3;
+  let curY=top;
   layers.forEach((L,i)=>{
-    const y=top+i*lh;
-    ctx.fillStyle='#fff';ctx.fillRect(layX,y,layW,lh);
+    const lh=layMetrics[i].h, y=curY; curY+=lh;
+    ctx.fillStyle=L.bg;ctx.fillRect(layX,y,layW,lh);
     ctx.strokeStyle='#dcd8cd';ctx.lineWidth=1;ctx.strokeRect(layX,y,layW,lh);
     ctx.fillStyle=L.lc;ctx.fillRect(layX,y,4,lh);
     ctx.fillStyle=L.lc;ctx.font=`800 11px ${FF}`;ctx.fillText(L.idx,layX+20,y+16);
     ctx.fillStyle='#1c2b30';ctx.font=`800 17px ${FF}`;ctx.fillText(L.nm,layX+80,y+13);
     ctx.fillStyle='#6b7378';ctx.font=`700 10px ${FF}`;ctx.fillText(L.span,layX+layW-90,y+18);
-    let ry=y+44;
+    const whoX=layX+20, actX=layX+20+190, actW=layW-40-190;
+    let ry=y+46;
     const filled=L.rows.filter(r=>(r.who||r.act));
-    (filled.length?filled:[{who:'—',act:''}]).forEach(r=>{
+    const shown=(filled.length?filled:[{who:'—',act:''}]);
+    shown.forEach(r=>{
       ctx.fillStyle='#26333a';ctx.font=`700 12px ${FF}`;
-      ctx.fillText('・'+(r.who||'—'),layX+20,ry);
+      ctx.fillText('・'+(r.who||'—'),whoX,ry);
       ctx.fillStyle='#4a565c';ctx.font=`400 12px ${FF}`;
-      const wtxt=ctx.measureText('・'+(r.who||'—')).width;
-      wrapText(ctx,r.act||'',layX+30+Math.max(wtxt,120),ry,layW-40-Math.max(wtxt,120),16);
-      ry+=Math.max(18, 18);
+      const endY=wrapText(ctx,r.act||'',actX,ry,actW,16);
+      ry = Math.max(ry+22, endY+6);
     });
-    // 接続しろ
-    const cy=y+lh-58;
+    // 接続しろ：行の直後
+    const cy=ry+8;
     ctx.strokeStyle='#f0d6ce';ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(layX+20,cy);ctx.lineTo(layX+layW-20,cy);ctx.stroke();ctx.setLineDash([]);
     ctx.fillStyle='#e8654f';ctx.font=`800 10px ${FF}`;ctx.fillText(L.clab+' ▸',layX+20,cy+8);
     ctx.fillStyle='#a03b28';ctx.font=`400 12px ${FF}`;
     wrapText(ctx,(L.con||'—'),layX+20,cy+26,layW-40,16);
   });
+  const layH=totalH;
 
   // 体験価値
   ctx.fillStyle='#fbeae5';ctx.fillRect(exX,top,expW,layH);
@@ -399,46 +435,58 @@ function exportPptx(){
     s.addShape(pptx.ShapeType.line,{x:0.5,y:1.82,w:12.33,h:0,line:{color:C.ink,width:2}});
 
     // レイアウト定数
-    const top=2.0, layH=6.4, gravW=0.5, expW=3.0;
+    const top=2.0, gravW=0.5, expW=3.0;
     const layX=0.5+gravW, layW=13.333-1.0-gravW-expW-0.15, exX=layX+layW+0.15;
-    const lh=layH/3;
-
-    // 長期軸帯（寒色グラデを3分割の矩形で擬似表現）
-    const gcols=[C.shallow,C.mid,C.deep];
-    for(let i=0;i<3;i++){
-      s.addShape(pptx.ShapeType.rect,{x:0.5,y:top+i*lh,w:gravW,h:lh,fill:{color:gcols[i]},line:{type:'none'}});
-    }
-    s.addText('長期軸へ',{x:0.5,y:top+layH/2-0.6,w:gravW,h:1.2,fontFace:FONT,fontSize:11,bold:true,color:'FFFFFF',align:'center',valign:'middle',rotate:90});
 
     const layers=[
-      {idx:'LAYER 03',nm:'人の営み',span:'日常・短期',lc:C.shallow,rows:rowData.l3,con:raw('l3con'),clab:'↓ 接続しろ'},
-      {idx:'LAYER 02',nm:'歴史文化',span:'中期',lc:C.mid,rows:rowData.l2,con:raw('l2con'),clab:'↕ 接続しろ'},
-      {idx:'LAYER 01',nm:'大地性',span:'超長期・最深',lc:C.deep,rows:rowData.l1,con:raw('l1con'),clab:'◎ 最深＝全員が向く長期軸'},
+      {idx:'LAYER 03',nm:'人の営み',span:'日常・短期',lc:C.shallow,gc:C.shallow,bg:'F3F8F9',rows:rowData.l3,con:raw('l3con'),clab:'↓ 接続しろ'},
+      {idx:'LAYER 02',nm:'歴史文化',span:'中期',lc:C.mid,gc:C.mid,bg:'E8F1F3',rows:rowData.l2,con:raw('l2con'),clab:'↕ 接続しろ'},
+      {idx:'LAYER 01',nm:'大地性',span:'超長期・最深',lc:C.deep,gc:C.deep,bg:'DBE8EC',rows:rowData.l1,con:raw('l1con'),clab:'◎ 最深＝全員が向く長期軸'},
     ];
+    // 各層の高さを内容量から算出（インチ）
+    const whoW=2.15, rowH=0.30;
+    const layH_arr = layers.map(L=>{
+      const filled=L.rows.filter(r=>(r.who||r.act));
+      const nRows=Math.max(1, filled.length);
+      const conLines=L.con?Math.max(1,Math.ceil(L.con.length/48)):1;
+      // ヘッダ0.5 + 行×rowH + 余白0.15 + 接続しろ(0.4 + con行×0.22) + 下余白0.2
+      return 0.5 + nRows*rowH + 0.15 + 0.4 + conLines*0.22 + 0.2;
+    });
+    const totalLayH = layH_arr.reduce((a,b)=>a+b,0);
+
+    // 長期軸帯（各層の高さに合わせた3分割グラデ擬似）
+    let gyy=top;
     layers.forEach((L,i)=>{
-      const y=top+i*lh;
-      s.addShape(pptx.ShapeType.rect,{x:layX,y:y,w:layW,h:lh,fill:{color:'FFFFFF'},line:{color:C.line,width:1}});
+      s.addShape(pptx.ShapeType.rect,{x:0.5,y:gyy,w:gravW,h:layH_arr[i],fill:{color:L.gc},line:{type:'none'}});
+      gyy+=layH_arr[i];
+    });
+    s.addText('長期軸へ',{x:0.5,y:top+totalLayH/2-0.6,w:gravW,h:1.2,fontFace:FONT,fontSize:11,bold:true,color:'FFFFFF',align:'center',valign:'middle',rotate:90});
+
+    let curY=top;
+    layers.forEach((L,i)=>{
+      const lh=layH_arr[i], y=curY; curY+=lh;
+      s.addShape(pptx.ShapeType.rect,{x:layX,y:y,w:layW,h:lh,fill:{color:L.bg},line:{color:C.line,width:1}});
       s.addShape(pptx.ShapeType.rect,{x:layX,y:y,w:0.05,h:lh,fill:{color:L.lc},line:{type:'none'}});
       s.addText(L.idx,{x:layX+0.15,y:y+0.12,w:1.2,h:0.25,fontFace:FONT,fontSize:10,bold:true,color:L.lc});
       s.addText(L.nm,{x:layX+1.0,y:y+0.08,w:3,h:0.35,fontFace:FONT,fontSize:16,bold:true,color:C.ink});
       s.addText(L.span,{x:layX+layW-1.5,y:y+0.14,w:1.4,h:0.25,fontFace:FONT,fontSize:9,color:C.muted,align:'right'});
-      // ステークホルダー×活動（複数行）
+      // ステークホルダー×活動（固定2列）
       const filled=L.rows.filter(r=>(r.who||r.act));
       const rowsToShow = filled.length?filled:[{who:'—',act:''}];
       let ry=y+0.5;
       rowsToShow.forEach(r=>{
-        s.addText([{text:'・'+(r.who||'—'),options:{bold:true,color:C.ink}},
-                   {text:(r.act?'  '+r.act:''),options:{color:'4A565C'}}],
-                  {x:layX+0.15,y:ry,w:layW-0.3,h:0.28,fontFace:FONT,fontSize:11,valign:'top'});
-        ry+=0.30;
+        s.addText('・'+(r.who||'—'),{x:layX+0.15,y:ry,w:whoW,h:rowH,fontFace:FONT,fontSize:10.5,bold:true,color:C.ink,valign:'top',fit:'shrink'});
+        s.addText((r.act||''),{x:layX+0.15+whoW,y:ry,w:layW-0.3-whoW,h:rowH,fontFace:FONT,fontSize:10.5,color:'4A565C',valign:'top'});
+        ry+=rowH;
       });
-      // 接続しろ
-      const cy=y+lh-0.85;
+      // 接続しろ：行の直後
+      const cy=ry+0.12;
       s.addShape(pptx.ShapeType.line,{x:layX+0.15,y:cy,w:layW-0.3,h:0,line:{color:'F0D6CE',width:1,dashType:'dash'}});
       s.addText(L.clab+' ▸',{x:layX+0.15,y:cy+0.08,w:layW-0.3,h:0.22,fontFace:FONT,fontSize:9.5,bold:true,color:C.coral});
       s.addText((L.con||'—'),{x:layX+0.15,y:cy+0.32,w:layW-0.3,h:0.4,fontFace:FONT,fontSize:11,color:'A03B28',valign:'top'});
     });
 
+    const layH=totalLayH;
     // 体験価値（暖色帯）
     s.addShape(pptx.ShapeType.rect,{x:exX,y:top,w:expW,h:layH,fill:{color:C.coralBg},line:{type:'none'}});
     s.addShape(pptx.ShapeType.rect,{x:exX,y:top,w:0.05,h:layH,fill:{color:C.coral},line:{type:'none'}});
